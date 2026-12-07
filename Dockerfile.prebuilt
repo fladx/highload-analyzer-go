@@ -1,0 +1,7 @@
+# Optional image creation from the exact locally tested linux/amd64 static binary.
+FROM scratch
+COPY build/analyzer /analyzer
+COPY build/load /usr/local/bin/load
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT ["/analyzer"]

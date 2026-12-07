@@ -1,0 +1,7 @@
+build/
+deliver/
+evidence/
+qa/
+.env
+*.pprof
+__pycache__/

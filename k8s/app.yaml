@@ -1,0 +1,102 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: highload
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: highload
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: highload-redis}
+  template:
+    metadata:
+      labels: {app: highload-redis}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: redis
+        image: redis:7.4-alpine
+        args: ["--maxmemory","64mb","--maxmemory-policy","volatile-lru","--save","","--appendonly","no"]
+        ports: [{name: redis, containerPort: 6379}]
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        readinessProbe:
+          exec: {command: ["redis-cli","ping"]}
+          periodSeconds: 4
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis, namespace: highload}
+spec:
+  selector: {app: highload-redis}
+  ports: [{name: redis, port: 6379, targetPort: redis}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: analyzer, namespace: highload}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: highload-analyzer}
+  template:
+    metadata:
+      labels: {app: highload-analyzer}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: analyzer
+        image: highload-analyzer:1.0.0
+        imagePullPolicy: IfNotPresent
+        env: [{name: REDIS_ADDR, value: "redis:6379"}]
+        ports: [{name: http, containerPort: 8080}]
+        resources:
+          requests: {cpu: 20m, memory: 32Mi}
+          limits: {memory: 160Mi}
+        securityContext: {runAsNonRoot: true, runAsUser: 10001, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false}
+        readinessProbe:
+          httpGet: {path: /readyz, port: http}
+          periodSeconds: 3
+        livenessProbe:
+          httpGet: {path: /healthz, port: http}
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata: {name: analyzer, namespace: highload}
+spec:
+  selector: {app: highload-analyzer}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: analyzer, namespace: highload}
+spec:
+  ingressClassName: nginx
+  rules:
+  - host: highload.local
+    http:
+      paths:
+      - path: /analyze
+        pathType: Exact
+        backend: {service: {name: analyzer, port: {name: http}}}
+      - path: /metrics
+        pathType: Exact
+        backend: {service: {name: analyzer, port: {name: http}}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: analyzer, namespace: highload}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: analyzer}
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target: {type: Utilization, averageUtilization: 70}

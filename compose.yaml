@@ -1,0 +1,11 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "volatile-lru", "--save", "", "--appendonly", "no"]
+  analyzer:
+    build: .
+    environment:
+      REDIS_ADDR: redis:6379
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on: [redis]

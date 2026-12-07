@@ -1,0 +1,16 @@
+apiVersion: batch/v1
+kind: Job
+metadata: {name: analyzer-load-500, namespace: highload}
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 390
+  template:
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+      - name: load
+        image: highload-analyzer:1.0.0
+        imagePullPolicy: IfNotPresent
+        command: ["/usr/local/bin/load", "-mode", "ingest", "-rps", "500", "-seconds", "300", "-workers", "12"]
+        resources: {requests: {cpu: "25m", memory: "32Mi"}, limits: {memory: "128Mi"}}
